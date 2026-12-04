@@ -2,10 +2,15 @@
 /**
  * express-breeze — Laravel Breeze-style auth scaffolding for Express.
  *
- * Usage (from inside your Express project):
+ * v1.2 layout (default): front and back fully separated —
+ *   server/   Express + MongoDB/Mongoose + JWT backend (generated server.js included)
+ *   client/   React frontend (with --react)
+ *
+ * Usage (from your project root):
  *   npx express-breeze install
- *   npx express-breeze install --src        -> put files under ./src/
- *   npx express-breeze install --no-install -> copy files only, skip npm install
+ *   npx express-breeze install --react          -> also scaffold client/
+ *   npx express-breeze install --flat           -> old v1.1 layout: backend in the root
+ *   npx express-breeze install --no-install     -> copy files only, skip npm install
  */
 const fs = require('fs');
 const path = require('path');
@@ -13,7 +18,7 @@ const { spawnSync } = require('child_process');
 
 const command = process.argv[2];
 const args = process.argv.slice(3);
-const useSrc = args.includes('--src');
+const flat = args.includes('--flat');
 const skipInstall = args.includes('--no-install');
 const reactArg = args.find((a) => a === '--react' || a.startsWith('--react='));
 const useReact = Boolean(reactArg);
@@ -24,57 +29,74 @@ if (command !== 'install') {
 express-breeze
 
 Usage:
-  express-breeze install [--src] [--react[=path]] [--no-install]
+  express-breeze install [--react[=path]] [--flat] [--no-install]
 
-  install       Scaffold JWT auth (register, login, logout, profile,
-                forgot/reset password) into this Express project.
-  --src         Put the backend files under ./src/ instead of the project root.
-  --react       Also scaffold the React frontend (like breeze:install react):
+  install       Scaffold JWT auth into server/ (Express + Mongoose),
+                with a ready-to-run server.js — front and back separated.
+  --react       Also scaffold the React frontend into client/ (modern UI):
                 AuthContext, Login/Register/Forgot/Reset pages, Profile,
-                Dashboard, ProtectedRoute and Navbar — Tailwind-ready.
-                Looks for ./client, then ./frontend, else creates ./client.
-  --react=path  Scaffold the React frontend into that folder, e.g. --react=client
+                Dashboard, ProtectedRoute and Navbar.
+  --react=path  Scaffold the React frontend into that folder instead.
+  --flat        Old layout: put the backend files in the project root
+                instead of server/.
   --no-install  Copy files only, do not run npm install.
 `);
   process.exit(command ? 1 : 0);
 }
 
 const target = process.cwd();
-const baseDir = useSrc ? path.join(target, 'src') : target;
 const templatesDir = path.join(__dirname, '..', 'templates');
+const backendDir = flat ? target : path.join(target, 'server');
+const backendLabel = flat ? '.' : 'server';
 
 const FILES = [
-  ['models/User.js', 'models/User.js'],
-  ['controllers/authController.js', 'controllers/authController.js'],
-  ['middleware/auth.js', 'middleware/auth.js'],
-  ['routes/authRoutes.js', 'routes/authRoutes.js'],
-  ['utils/sendTokenResponse.js', 'utils/sendTokenResponse.js'],
+  'models/User.js',
+  'controllers/authController.js',
+  'middleware/auth.js',
+  'routes/authRoutes.js',
+  'utils/sendTokenResponse.js',
+  'config/db.js',
+  'server.js',
 ];
-
-if (!fs.existsSync(path.join(target, 'package.json'))) {
-  console.error('✗ No package.json found here. Run this inside your Express project (npm init first).');
-  process.exit(1);
-}
 
 console.log('\n🌬️  express-breeze: installing authentication...\n');
 
 let copied = 0, skipped = 0;
-for (const [srcRel, destRel] of FILES) {
-  const dest = path.join(baseDir, destRel);
+for (const rel of FILES) {
+  const dest = path.join(backendDir, rel);
   if (fs.existsSync(dest)) {
-    console.log(`  skip (already exists): ${destRel}`);
+    console.log(`  skip (already exists): ${backendLabel}/${rel}`);
     skipped++;
     continue;
   }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.copyFileSync(path.join(templatesDir, srcRel), dest);
-  console.log(`  create: ${destRel}`);
+  fs.copyFileSync(path.join(templatesDir, rel), dest);
+  console.log(`  create: ${backendLabel}/${rel}`);
   copied++;
 }
 
-// .env.example entries
-const envExample = path.join(target, '.env.example');
-const envBlock = `
+// Backend package.json (separated layout only, and only if missing)
+if (!flat) {
+  const pkgPath = path.join(backendDir, 'package.json');
+  if (!fs.existsSync(pkgPath)) {
+    const pkg = {
+      name: 'server',
+      version: '1.0.0',
+      private: true,
+      main: 'server.js',
+      scripts: { start: 'node server.js', dev: 'node --watch server.js' },
+    };
+    fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + '\n');
+    console.log('  create: server/package.json');
+  } else {
+    console.log('  skip (already exists): server/package.json');
+  }
+}
+
+// Backend .env.example
+const envExample = path.join(backendDir, '.env.example');
+const envBlock = `PORT=5000
+MONGO_URI=mongodb://127.0.0.1:27017/myapp
 # --- added by express-breeze ---
 JWT_SECRET=change_me_to_a_long_random_secret
 JWT_EXPIRE=30d
@@ -82,21 +104,25 @@ JWT_COOKIE_EXPIRE=30
 `;
 if (!fs.existsSync(envExample) || !fs.readFileSync(envExample, 'utf8').includes('JWT_SECRET')) {
   fs.appendFileSync(envExample, envBlock);
-  console.log('  update: .env.example (JWT_SECRET, JWT_EXPIRE, JWT_COOKIE_EXPIRE)');
+  console.log(`  update: ${backendLabel}/.env.example (PORT, MONGO_URI, JWT_SECRET, ...)`);
 } else {
-  console.log('  skip: .env.example already has JWT_SECRET');
+  console.log(`  skip: ${backendLabel}/.env.example already has JWT_SECRET`);
 }
 
-// Install runtime dependencies
-const DEPS = ['bcryptjs', 'jsonwebtoken', 'cookie-parser'];
+// Install backend dependencies (inside server/ for the separated layout)
+const BACKEND_DEPS = ['express', 'mongoose', 'dotenv', 'cors', 'bcryptjs', 'jsonwebtoken', 'cookie-parser'];
+if (flat && !fs.existsSync(path.join(target, 'package.json'))) {
+  console.error('✗ --flat needs a package.json in the project root (npm init first).');
+  process.exit(1);
+}
 if (!skipInstall) {
-  console.log(`\n📦 Installing dependencies: ${DEPS.join(', ')} ...`);
-  const result = spawnSync('npm', ['install', ...DEPS], { cwd: target, stdio: 'inherit', shell: false });
+  console.log(`\n📦 Installing backend dependencies in ${backendLabel}/: ${BACKEND_DEPS.join(', ')} ...`);
+  const result = spawnSync('npm', ['install', ...BACKEND_DEPS], { cwd: backendDir, stdio: 'inherit', shell: false });
   if (result.status !== 0) {
-    console.error('\n✗ npm install failed. Run it manually: npm install ' + DEPS.join(' '));
+    console.error(`\n✗ npm install failed. Run it manually inside ${backendLabel}/: npm install ${BACKEND_DEPS.join(' ')}`);
   }
 } else {
-  console.log(`\n📦 Skipped npm install. Run manually: npm install ${DEPS.join(' ')}`);
+  console.log(`\n📦 Skipped npm install. Run inside ${backendLabel}/: npm install ${BACKEND_DEPS.join(' ')}`);
 }
 
 // --- Optional React frontend (--react), like Breeze's React stack ---
@@ -119,6 +145,8 @@ if (useReact) {
     'services/api.js',
     'components/ProtectedRoute.jsx',
     'components/Navbar.jsx',
+    'components/AuthLayout.jsx',
+    'components/ui.js',
     'pages/Login.jsx',
     'pages/Register.jsx',
     'pages/ForgotPassword.jsx',
@@ -141,7 +169,6 @@ if (useReact) {
     console.log(`  create: src/${rel}`);
     rCopied++;
   }
-  // App.jsx is never overwritten — ship the wiring as an example next to it
   const appExampleDest = path.join(reactSrc, 'App.example.jsx');
   if (!fs.existsSync(appExampleDest)) {
     fs.mkdirSync(reactSrc, { recursive: true });
@@ -164,7 +191,6 @@ if (useReact) {
     console.log('\n📦 Skipped frontend npm install. In the frontend folder run: npm install react-router-dom');
   }
 
-  // frontend .env.example for the API URL
   const fEnv = path.join(reactDir, '.env.example');
   if (!fs.existsSync(fEnv) || !fs.readFileSync(fEnv, 'utf8').includes('VITE_API_URL')) {
     fs.appendFileSync(fEnv, '\n# --- added by express-breeze ---\nVITE_API_URL=http://localhost:5000/api\n');
@@ -181,25 +207,20 @@ React frontend (${rCopied} created, ${rSkipped} skipped) — wire it up:
 
   2. Copy the routes from src/App.example.jsx into your src/App.jsx.
   3. Set VITE_API_URL in the frontend .env to your API (default http://localhost:5000/api).
-  4. The pages use Tailwind classes — they work as-is if Tailwind is set up,
-     and are easy to restyle if it is not.
+  4. Make sure Tailwind is set up in the client — the modern UI is built
+     entirely with Tailwind classes (gradient auth screens, rounded-3xl
+     cards, focus rings, sticky glass navbar).
 `;
 }
 
-const prefix = useSrc ? './src' : '.';
 console.log(`
-✅ Done. ${copied} file(s) created, ${skipped} skipped.${reactNote}
+✅ Done. ${copied} backend file(s) created in ${backendLabel}/, ${skipped} skipped.${reactNote}
+Run it — front and back separated:
+  Backend:   cd ${backendLabel} && cp .env.example .env   (set MONGO_URI + JWT_SECRET)
+             npm start                                    -> http://localhost:5000
+  Frontend:  cd client && npm run dev                     -> http://localhost:5173
 
-Next steps:
-  1. Copy .env.example to .env and set JWT_SECRET + your MONGO_URI.
-  2. In your server/app file, add cookie-parser and mount the routes:
-
-       const cookieParser = require('cookie-parser');
-       app.use(cookieParser());
-       app.use('/api/auth', require('${prefix}/routes/authRoutes'));
-
-  3. Start your server. No migration needed — Mongoose creates the
-     'users' collection automatically on the first register.
+No migration needed — Mongoose creates the 'users' collection on first register.
 
 Endpoints:
   POST  /api/auth/register

@@ -1,102 +1,79 @@
 # express-breeze
 
 Laravel Breeze, but for Express. One command scaffolds a complete JWT
-authentication system into your existing Express + MongoDB project —
-the code lands in *your* project and is yours to edit, exactly like Breeze.
+authentication system into a new project — **front and back fully
+separated**, the code lands in *your* project and is yours to edit,
+exactly like Breeze.
 
 ## The Breeze comparison
 
 | Laravel Breeze | express-breeze |
 |---|---|
-| `composer require laravel/breeze --dev` | `npm install express-breeze` *(local use: see below)* |
-| `php artisan breeze:install` | `npx express-breeze install` |
+| `composer require laravel/breeze --dev` | `npm install express-breeze` |
+| `php artisan breeze:install` | `npx express-breeze install --react` |
 | `php artisan migrate` | *nothing — Mongoose creates the `users` collection on first register* |
-| `npm install && npm run dev` | the installer already runs `npm install` for the auth deps |
+| `npm install && npm run dev` | the installer already runs `npm install` for you, in both folders |
+
+## What you get (v1.2)
+
+```
+my-project/
+├── server/                     Express backend — nothing else lives here
+│   ├── server.js               ready to run (Express, CORS, cookie-parser)
+│   ├── config/db.js            MongoDB connection
+│   ├── models/User.js          name, email, hashed password, role, reset tokens
+│   ├── controllers/authController.js
+│   ├── middleware/auth.js      protect + authorize('admin', ...)
+│   ├── routes/authRoutes.js    everything under /api/auth
+│   ├── utils/sendTokenResponse.js
+│   ├── package.json            created for you if missing
+│   └── .env.example            PORT, MONGO_URI, JWT_SECRET, JWT_EXPIRE, JWT_COOKIE_EXPIRE
+└── client/                     React frontend (--react)
+    └── src/
+        ├── context/AuthContext.jsx
+        ├── services/api.js
+        ├── components/  Navbar, ProtectedRoute, AuthLayout, ui.js
+        ├── pages/       Login, Register, ForgotPassword, ResetPassword,
+        │                Profile, Dashboard
+        └── App.example.jsx     ready-made routes (your App.jsx is never overwritten)
+```
 
 ## Usage
 
-From inside your Express project:
-
 ```bash
-# 1. get the package into the project (once published to npm, or locally for now)
-npm install <path-or-npm-name>
-
-# 2. run the installer — the breeze:install moment
-npx express-breeze install
+# in your (new) project root, with a Vite React app in ./client
+npm install express-breeze        # or: npm install github:khalil-elqaddabi/express-breeze
+npx express-breeze install --react
 
 # options:
-npx express-breeze install --src         # put backend files under ./src/
-npx express-breeze install --react       # + React frontend (see below)
-npx express-breeze install --react=myapp # + React frontend into ./myapp
+npx express-breeze install               # backend only, into server/
+npx express-breeze install --react=app   # frontend into ./app instead of ./client
+npx express-breeze install --flat        # old v1.1 layout: backend in the root
 npx express-breeze install --no-install  # copy files only, skip npm install
 ```
 
-## React frontend (`--react`) — v1.1.0
-
-Like choosing the React stack in `breeze:install`:
+Run it:
 
 ```bash
-npx express-breeze install --react
+cd server && cp .env.example .env   # set MONGO_URI + JWT_SECRET
+npm start                            # http://localhost:5000
+
+cd ../client && npm run dev          # http://localhost:5173
 ```
 
-The installer finds your Vite React app in `./client`, then `./frontend`,
-otherwise uses `./client`, installs `react-router-dom`, and scaffolds
-into its `src/`:
+The generated `server.js` already allows CORS from both
+`localhost:5173` and `localhost:5174` (Vite takes 5174 when 5173 is busy).
 
-```
-context/AuthContext.jsx      user state, login/register/logout, loads /me on mount
-services/api.js              fetch wrapper (Bearer token + cookie, VITE_API_URL)
-components/ProtectedRoute.jsx  redirects guests to /login
-components/Navbar.jsx        user-aware nav with logout
-pages/Login.jsx  Register.jsx  ForgotPassword.jsx  ResetPassword.jsx
-pages/Profile.jsx            update details + change password
-pages/Dashboard.jsx          protected starter page
-App.example.jsx              ready-made routes — copy into your App.jsx
-                             (your App.jsx is never overwritten)
-```
+## The UI (v1.2, modern)
 
-Wire it up (also printed by the installer):
+The React stack was redesigned: gradient auth screens with a centered
+white card, shared design tokens in `components/ui.js` (rounded-xl inputs,
+focus rings, indigo buttons), a sticky glass navbar with an avatar chip,
+a gradient dashboard with info cards, and clean profile cards.
+All Tailwind — restyle everything from `ui.js` and `AuthLayout.jsx`.
 
-```jsx
-// src/main.jsx
-import { BrowserRouter } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
-<BrowserRouter><AuthProvider><App /></AuthProvider></BrowserRouter>
-```
-
-Then copy the routes from `src/App.example.jsx` into `src/App.jsx`, and set
-`VITE_API_URL` in the frontend `.env` (default `http://localhost:5000/api`).
-Pages are styled with Tailwind classes, like Breeze — restyle freely.
-
-Then:
-
-1. Copy `.env.example` → `.env` and set `JWT_SECRET` (+ your `MONGO_URI`).
-2. Add to your server file:
-
-```js
-const cookieParser = require('cookie-parser');
-app.use(cookieParser());
-app.use('/api/auth', require('./routes/authRoutes'));
-```
-
-3. Start your server and register your first user.
-
-## What you get
-
-```
-models/User.js               name, email, hashed password, role (user/admin),
-                             reset-token fields, matchPassword(), JWT signer
-controllers/authController.js register, login, logout, getMe, updateDetails,
-                             updatePassword, forgotPassword, resetPassword
-middleware/auth.js           protect (Bearer token or httpOnly cookie)
-                             authorize('admin', ...) for roles
-routes/authRoutes.js         all routes mounted under /api/auth
-utils/sendTokenResponse.js   JWT + httpOnly cookie response helper
-.env.example                 JWT_SECRET, JWT_EXPIRE, JWT_COOKIE_EXPIRE
-```
-
-Dependencies installed for you: `bcryptjs`, `jsonwebtoken`, `cookie-parser`.
-Assumes you already have: `express`, `mongoose`, `dotenv`.
+Requires Tailwind set up in the client (e.g. Tailwind v4 with
+`@tailwindcss/vite`, or v3 with the classic config).
 
 ## Endpoints
 
@@ -117,3 +94,6 @@ Notes:
   `forgotPassword` returns the token in the response in dev only —
   wire up Nodemailer where the `TODO` is marked to email it for real.
 - Existing files are never overwritten — the installer skips them.
+- Backend dependencies installed for you (in `server/`):
+  `express`, `mongoose`, `dotenv`, `cors`, `bcryptjs`, `jsonwebtoken`,
+  `cookie-parser`. Frontend: `react-router-dom`.

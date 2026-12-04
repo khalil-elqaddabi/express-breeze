@@ -1,46 +1,54 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { authApi } from '../services/api';
+import AuthLayout from '../components/AuthLayout';
+import { inputCls, labelCls, buttonCls, errorCls, successCls, linkCls } from '../components/ui';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [resetToken, setResetToken] = useState(''); // dev only — in production this arrives by email
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
     setMessage('');
+    setBusy(true);
     try {
       const res = await authApi.forgotPassword({ email });
       setMessage('Reset token generated. Check your email for the reset link.');
       if (res.resetToken) setResetToken(res.resetToken);
     } catch (err) {
       setError(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <div className="mx-auto mt-10 max-w-md rounded bg-white p-6 shadow">
-      <h1 className="mb-4 text-2xl font-bold">Forgot password</h1>
-      {error && <p className="mb-3 rounded bg-red-100 p-2 text-sm text-red-700">{error}</p>}
-      {message && <p className="mb-3 rounded bg-green-100 p-2 text-sm text-green-700">{message}</p>}
+    <AuthLayout title="Forgot your password?" subtitle="No problem — we'll send you a reset link">
+      {error && <p className={`${errorCls} mb-4`}>{error}</p>}
+      {message && <p className={`${successCls} mb-4`}>{message}</p>}
       {resetToken && (
-        <p className="mb-3 break-all rounded bg-yellow-100 p-2 text-sm">
+        <p className="mb-4 break-all rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
           Dev only:{' '}
-          <Link to={`/reset-password/${resetToken}`} className="text-blue-600 underline">
+          <Link to={`/reset-password/${resetToken}`} className={linkCls}>
             /reset-password/{resetToken}
           </Link>
         </p>
       )}
-      <form onSubmit={handleSubmit} className="space-y-3">
-        <input type="email" required placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full rounded border p-2" />
-        <button className="w-full rounded bg-blue-600 py-2 text-white hover:bg-blue-500">Send reset link</button>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div>
+          <label className={labelCls} htmlFor="email">Email</label>
+          <input id="email" type="email" required autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} />
+        </div>
+        <button disabled={busy} className={buttonCls}>{busy ? 'Sending…' : 'Send reset link'}</button>
       </form>
-      <p className="mt-4 text-sm">
-        <Link to="/login" className="text-blue-600 hover:underline">Back to login</Link>
+      <p className="mt-6 text-center text-sm">
+        <Link to="/login" className={linkCls}>← Back to login</Link>
       </p>
-    </div>
+    </AuthLayout>
   );
 }
