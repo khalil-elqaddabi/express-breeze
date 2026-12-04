@@ -1,0 +1,1 @@
+{"bin":{"express-breeze":"./bin/cli.js"},"description":"Laravel Breeze-style authentication scaffolding for Express + MongoDB/Mongoose + JWT, with an optional React frontend","files":["bin","templates","templates-react"],"keywords":["express","auth","jwt","mongoose","breeze","scaffold","react"],"license":"MIT","name":"express-breeze","version":"1.1.0"}
