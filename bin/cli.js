@@ -14,6 +14,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
 const command = process.argv[2];
@@ -23,20 +24,43 @@ const skipInstall = args.includes('--no-install');
 const reactArg = args.find((a) => a === '--react' || a.startsWith('--react='));
 const useReact = Boolean(reactArg);
 const reactPathArg = reactArg && reactArg.includes('=') ? reactArg.split('=')[1] : null;
+// Tailwind: --tailwind / --no-tailwind, otherwise the installer asks (default: yes)
+const tailwindFlag = args.includes('--tailwind') ? true : args.includes('--no-tailwind') ? false : null;
+
+// Synchronous yes/no question in the terminal (no hand-editing, just a choice)
+function askYesNo(question, defaultYes = true) {
+  process.stdout.write(question + (defaultYes ? ' (Y/n) ' : ' (y/N) '));
+  const buf = Buffer.alloc(64);
+  let input = '';
+  try {
+    const n = fs.readSync(0, buf, 0, buf.length, null);
+    input = buf.toString('utf8', 0, n).trim().toLowerCase();
+  } catch {
+    return defaultYes;
+  }
+  if (!input) return defaultYes;
+  return input.startsWith('y');
+}
 
 if (command !== 'install') {
   console.log(`
 express-breeze
 
 Usage:
-  express-breeze install [--react[=path]] [--flat] [--no-install]
+  express-breeze install [--react[=path]] [--tailwind|--no-tailwind] [--flat] [--no-install]
 
   install       Scaffold JWT auth into server/ (Express + Mongoose),
                 with a ready-to-run server.js — front and back separated.
+                You write NOTHING by hand: wiring, .env files and config
+                are all generated for you.
   --react       Also scaffold the React frontend into client/ (modern UI):
                 AuthContext, Login/Register/Forgot/Reset pages, Profile,
-                Dashboard, ProtectedRoute and Navbar.
+                Dashboard, ProtectedRoute and Navbar — and wire App.jsx
+                and main.jsx automatically.
   --react=path  Scaffold the React frontend into that folder instead.
+  --tailwind    Set up Tailwind v4 in the client automatically
+                (the installer asks interactively when this is omitted).
+  --no-tailwind Skip Tailwind (pages will be unstyled).
   --flat        Old layout: put the backend files in the project root
                 instead of server/.
   --no-install  Copy files only, do not run npm install.
@@ -109,6 +133,16 @@ if (!fs.existsSync(envExample) || !fs.readFileSync(envExample, 'utf8').includes(
   console.log(`  skip: ${backendLabel}/.env.example already has JWT_SECRET`);
 }
 
+// Backend .env — created for you, with a real generated JWT secret
+const envPath = path.join(backendDir, '.env');
+if (!fs.existsSync(envPath)) {
+  const secret = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(envPath, envBlock.replace('change_me_to_a_long_random_secret', secret));
+  console.log(`  create: ${backendLabel}/.env (JWT_SECRET generated for you)`);
+} else {
+  console.log(`  skip (already exists): ${backendLabel}/.env`);
+}
+
 // Install backend dependencies (inside server/ for the separated layout)
 const BACKEND_DEPS = ['express', 'mongoose', 'dotenv', 'cors', 'bcryptjs', 'jsonwebtoken', 'cookie-parser'];
 if (flat && !fs.existsSync(path.join(target, 'package.json'))) {
@@ -169,16 +203,82 @@ if (useReact) {
     console.log(`  create: src/${rel}`);
     rCopied++;
   }
-  const appExampleDest = path.join(reactSrc, 'App.example.jsx');
-  if (!fs.existsSync(appExampleDest)) {
-    fs.mkdirSync(reactSrc, { recursive: true });
-    fs.copyFileSync(path.join(reactTemplatesDir, 'App.example.jsx'), appExampleDest);
-    console.log('  create: src/App.example.jsx (copy its routes into your App.jsx)');
+  const reactPkg = path.join(reactDir, 'package.json');
+
+  // Auto-wire App.jsx and main.jsx — the user writes nothing by hand.
+  // A pre-existing, different file is backed up to <name>.bak first.
+  const writeWiredFile = (rel) => {
+    const dest = path.join(reactSrc, rel);
+    const content = fs.readFileSync(path.join(reactTemplatesDir, rel), 'utf8');
+    if (fs.existsSync(dest)) {
+      const existing = fs.readFileSync(dest, 'utf8');
+      if (existing === content) {
+        console.log(`  skip (already wired): src/${rel}`);
+        return;
+      }
+      const bak = dest + '.bak';
+      if (!fs.existsSync(bak)) fs.copyFileSync(dest, bak);
+      console.log(`  backup: src/${rel} -> src/${rel}.bak`);
+    }
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, content);
+    console.log(`  wire: src/${rel} (written for you)`);
+  };
+  writeWiredFile('App.jsx');
+  writeWiredFile('main.jsx');
+
+  // Frontend .env — created for you
+  const clientEnv = path.join(reactDir, '.env');
+  if (!fs.existsSync(clientEnv)) {
+    fs.writeFileSync(clientEnv, 'VITE_API_URL=http://localhost:5000/api\n');
+    console.log('  create: client .env (VITE_API_URL)');
   } else {
-    console.log('  skip (already exists): src/App.example.jsx');
+    console.log('  skip (already exists): client .env');
   }
 
-  const reactPkg = path.join(reactDir, 'package.json');
+  // Tailwind — the user's terminal choice (or flag). Set up fully automatically.
+  let wantTailwind = tailwindFlag;
+  if (wantTailwind === null) {
+    wantTailwind = process.stdin.isTTY
+      ? askYesNo('\n🎨 Do you want Tailwind CSS set up in the client? The modern UI is built with it.', true)
+      : true;
+  }
+  if (wantTailwind) {
+    console.log('\n🎨 Setting up Tailwind CSS v4 in the client...');
+    if (!skipInstall && fs.existsSync(reactPkg)) {
+      const t = spawnSync('npm', ['install', '-D', 'tailwindcss', '@tailwindcss/vite'], { cwd: reactDir, stdio: 'inherit', shell: false });
+      if (t.status !== 0) console.error('✗ Tailwind install failed. Run in the client: npm install -D tailwindcss @tailwindcss/vite');
+    }
+    // Patch vite.config.js: add the import + plugin
+    const viteCfgPath = path.join(reactDir, 'vite.config.js');
+    if (fs.existsSync(viteCfgPath)) {
+      let cfg = fs.readFileSync(viteCfgPath, 'utf8');
+      if (!cfg.includes('@tailwindcss/vite')) {
+        const bak = viteCfgPath + '.bak';
+        if (!fs.existsSync(bak)) fs.copyFileSync(viteCfgPath, bak);
+        cfg = cfg.replace(/^(import .*)$/m, "$1\nimport tailwindcss from '@tailwindcss/vite';");
+        cfg = cfg.replace(/plugins:\s*\[([^\]]*)\]/, (m, inner) =>
+          `plugins: [${inner.trim() ? inner.trim().replace(/,?\s*$/, ', ') : ''}tailwindcss()]`);
+        fs.writeFileSync(viteCfgPath, cfg);
+        console.log('  patch: vite.config.js (tailwindcss plugin added, backup saved)');
+      } else {
+        console.log('  skip: vite.config.js already has Tailwind');
+      }
+    }
+    // index.css: Tailwind entry (original backed up)
+    const cssPath = path.join(reactSrc, 'index.css');
+    const cssBak = cssPath + '.bak';
+    if (fs.existsSync(cssPath) && fs.readFileSync(cssPath, 'utf8').includes('@import "tailwindcss"')) {
+      console.log('  skip: src/index.css already imports Tailwind');
+    } else {
+      if (fs.existsSync(cssPath) && !fs.existsSync(cssBak)) fs.copyFileSync(cssPath, cssBak);
+      fs.writeFileSync(cssPath, '@import "tailwindcss";\n');
+      console.log('  write: src/index.css (@import "tailwindcss")');
+    }
+  } else {
+    console.log('\n🎨 Tailwind skipped — the pages will render unstyled until you add it.');
+  }
+
   if (!fs.existsSync(reactPkg)) {
     console.log(`\n  ⚠ No package.json in ${path.relative(target, reactDir)} yet. Create the Vite app first:`);
     console.log(`      npm create vite@latest ${path.relative(target, reactDir)} -- --template react`);
@@ -198,27 +298,19 @@ if (useReact) {
   }
 
   reactNote = `
-React frontend (${rCopied} created, ${rSkipped} skipped) — wire it up:
-  1. In the frontend src/main.jsx, wrap <App/> with the providers:
-
-       import { BrowserRouter } from 'react-router-dom';
-       import { AuthProvider } from './context/AuthContext';
-       <BrowserRouter><AuthProvider><App /></AuthProvider></BrowserRouter>
-
-  2. Copy the routes from src/App.example.jsx into your src/App.jsx.
-  3. Set VITE_API_URL in the frontend .env to your API (default http://localhost:5000/api).
-  4. Make sure Tailwind is set up in the client — the modern UI is built
-     entirely with Tailwind classes (gradient auth screens, rounded-3xl
-     cards, focus rings, sticky glass navbar).
+React frontend (${rCopied} created, ${rSkipped} skipped) — fully wired for you:
+  App.jsx, main.jsx, client .env and (if chosen) Tailwind were all written
+  automatically. Replaced starter files were backed up as *.bak.
+  Nothing to edit by hand — just run it (below).
 `;
 }
 
 console.log(`
 ✅ Done. ${copied} backend file(s) created in ${backendLabel}/, ${skipped} skipped.${reactNote}
-Run it — front and back separated:
-  Backend:   cd ${backendLabel} && cp .env.example .env   (set MONGO_URI + JWT_SECRET)
-             npm start                                    -> http://localhost:5000
-  Frontend:  cd client && npm run dev                     -> http://localhost:5173
+Run it — everything is already written for you (.env included):
+  Backend:   cd ${backendLabel} && npm start   -> http://localhost:5000
+             (edit ${backendLabel}/.env only if your MongoDB is not local)
+  Frontend:  cd client && npm run dev          -> http://localhost:5173
 
 No migration needed — Mongoose creates the 'users' collection on first register.
 
