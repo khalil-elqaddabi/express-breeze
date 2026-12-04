@@ -32,7 +32,7 @@ export default function ForgotPassword() {
       {error && <p className={`${errorCls} mb-4`}>{error}</p>}
       {message && <p className={`${successCls} mb-4`}>{message}</p>}
       {resetToken && (
-        <p className="mb-4 break-all rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-800 ring-1 ring-inset ring-amber-200">
+        <p className="mb-4 break-all rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-300 ring-1 ring-inset ring-amber-500/30">
           Dev only:{' '}
           <Link to={`/reset-password/${resetToken}`} className={linkCls}>
             /reset-password/{resetToken}

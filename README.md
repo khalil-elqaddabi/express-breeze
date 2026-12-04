@@ -96,7 +96,7 @@ skipped if present, and replaced starter files always get a `.bak`.
 ```
 my-app/
 ├── server/     Express + MongoDB/Mongoose + JWT backend
-└── client/     React + Vite frontend (modern Tailwind UI)
+└── client/     React + Vite frontend (Neon Gaming UI — black + cyan/magenta glow)
 ```
 
 ## Endpoints
@@ -118,5 +118,8 @@ Notes:
 - Reset tokens are stored hashed (sha256) and expire in 10 minutes.
   `forgotPassword` returns the token in the response in dev only —
   wire up Nodemailer where the `TODO` is marked to email it for real.
-- The modern UI is pure Tailwind classes. If you skip Tailwind, the
-  pages still work — they just render unstyled.
+- The UI theme is **Neon Gaming**: near-black `#050510` background, dark
+  cards, cyan → fuchsia gradient buttons with a glow, gradient headings.
+  It's pure Tailwind classes driven by `client/src/components/ui.js` and
+  `AuthLayout.jsx` — change the tokens there to retheme everything.
+  If you skip Tailwind, the pages still work — they just render unstyled.
